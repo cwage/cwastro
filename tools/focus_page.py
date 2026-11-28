@@ -21,6 +21,7 @@ import argparse
 import glob
 import json
 import os
+import signal
 import struct
 import threading
 import time
@@ -34,7 +35,7 @@ import stars
 
 BOX = 256          # side of the box read round the star, pixels
 FULL_SCALE = 65535
-EXPOSURES = [0.1, 0.2, 0.5, 1.0, 2.0, 4.0]
+EXPOSURES = [0.01, 0.03, 0.1, 0.2, 0.5, 1.0, 2.0, 4.0]
 
 
 # ---------------------------------------------------------------- cameras
@@ -171,6 +172,19 @@ def picture(frame: np.ndarray, star: stars.Star | None, zoom: int = 3, side: int
     return png(np.repeat(np.repeat(gray, zoom, axis=0), zoom, axis=1))
 
 
+def finder(frame: np.ndarray, width: int = 480) -> bytes:
+    """The whole view, shrunk to about `width` pixels, for aiming."""
+    h, w = frame.shape
+    f = max(1, int(np.ceil(w / width)))
+    hh, ww = h // f * f, w // f * f
+    small = frame[:hh, :ww].astype(np.float64).reshape(hh // f, f, ww // f, f).mean(axis=(1, 3))
+    lo, hi = np.percentile(small, [1.0, 99.8])
+    if hi <= lo:
+        hi = lo + 1.0
+    gray = np.sqrt(np.clip((small - lo) / (hi - lo), 0, 1))
+    return png((gray * 255).astype(np.uint8))
+
+
 # ---------------------------------------------------------------- the loop
 
 class Focus:
@@ -184,7 +198,7 @@ class Focus:
         self.image = b""
         self.history: list[float] = []
         self.best = None
-        self.state: dict = {"message": "starting"}
+        self.state: dict = {"n": 0, "message": "starting", "exposure": exposure}
 
     def pick_star(self) -> None:
         """A full frame, binned for speed, to choose the star to watch."""
@@ -194,8 +208,18 @@ class Focus:
         self.camera.full_frame(binning=4)
         frame = self.camera.expose(self.exposure)
         star = stars.brightest(frame, 6, FULL_SCALE)
+        saturated = float(frame.max()) >= stars.SATURATED * FULL_SCALE
+        with self.lock:
+            # Show the whole view while hunting, so the scope can be aimed.
+            self.n += 1
+            self.image = finder(frame)
+            self.state = {"n": self.n, "mode": "finder", "hfd": None, "fwhm": None,
+                          "best": None, "history": [], "exposure": self.exposure,
+                          "saturated": saturated, "message": "whole view: looking for a star"}
         if star is None:
-            self.say("no star found: longer exposure, or point at a bright star")
+            self.say("whole view shown, no usable star: everything bright is saturated, "
+                     "pick a shorter exposure" if saturated else
+                     "whole view shown, no star in it: aim at a bright point, or a longer exposure")
             self.camera.full_frame()
             time.sleep(2)
             return
@@ -207,7 +231,7 @@ class Focus:
 
     def say(self, message: str) -> None:
         with self.lock:
-            self.state = dict(self.state, message=message)
+            self.state = dict(self.state, message=message, exposure=self.exposure)
 
     def run(self) -> None:
         while self.running:
@@ -228,6 +252,7 @@ class Focus:
                         self.best = star.hfd if self.best is None else min(self.best, star.hfd)
                     self.state = {
                         "n": self.n,
+                        "mode": "star",
                         "hfd": round(star.hfd, 2) if star else None,
                         "fwhm": round(star.fwhm, 2) if star else None,
                         "best": round(self.best, 2) if self.best else None,
@@ -244,18 +269,18 @@ class Focus:
 PAGE = """<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Focus</title><style>
-body{background:#000;color:#c33;font-family:sans-serif;text-align:center;margin:0;padding:8px}
-#hfd{font-size:22vw;line-height:1;font-weight:bold}
-#sub{font-size:5vw;margin:4px}
-img{width:92vw;max-width:480px;image-rendering:pixelated;border:1px solid #400}
-canvas{width:92vw;max-width:480px;height:90px}
-button{background:#200;color:#c33;border:1px solid #600;font-size:5vw;padding:10px 14px;margin:4px;border-radius:8px}
+body{background:#000;color:#c33;font-family:sans-serif;text-align:center;margin:0 auto;padding:8px;max-width:520px}
+#hfd{font-size:min(22vw,110px);line-height:1;font-weight:bold}
+#sub,#msg{font-size:min(4.5vw,18px);margin:4px}
+#msg{min-height:1.4em;color:#f66}
+img{width:100%;image-rendering:pixelated;border:1px solid #400;display:none}
+canvas{width:100%;height:80px}
+button{background:#200;color:#c33;border:1px solid #600;font-size:min(4.5vw,18px);padding:8px 12px;margin:3px;border-radius:8px}
 button.on{background:#600;color:#fbb}
-#msg{font-size:5vw;min-height:1.4em;color:#f66}
 </style></head><body>
 <div id="hfd">--</div><div id="sub">half-flux diameter, px &nbsp; best <span id="best">--</span></div>
 <div id="msg"></div>
-<img id="star" alt="star"><br><canvas id="plot" width="480" height="90"></canvas>
+<img id="star" alt=""><canvas id="plot" width="480" height="80"></canvas>
 <div id="exp"></div>
 <div><button onclick="act('newstar')">New star</button>
 <button onclick="act('reset')">Reset best</button>
@@ -263,18 +288,19 @@ button.on{background:#600;color:#fbb}
 <script>
 const EXP=__EXPOSURES__;let last=-1;
 function act(a){fetch('/do?'+a)}
-function draw(h,best){const c=document.getElementById('plot'),g=c.getContext('2d');
+function draw(h){const c=document.getElementById('plot'),g=c.getContext('2d');
  g.clearRect(0,0,c.width,c.height);if(h.length<2)return;
  const lo=Math.min(...h),hi=Math.max(...h),s=(hi-lo)||1;g.strokeStyle='#c33';g.beginPath();
  h.forEach((v,i)=>{const x=i*c.width/(h.length-1),y=c.height-4-(v-lo)/s*(c.height-8);i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
 async function tick(){try{const s=await (await fetch('/stats')).json();
- document.getElementById('msg').textContent=(s.saturated?'SATURATED: shorten the exposure. ':'')+(s.message||'');
- if(s.n!==undefined&&s.n!==last){last=s.n;
-  const el=document.getElementById('hfd');el.textContent=s.hfd===null?'--':s.hfd.toFixed(1);
-  el.style.color=(s.hfd!==null&&s.best!==null&&s.hfd<=s.best*1.05)?'#3c3':'#c33';
-  document.getElementById('best').textContent=s.best===null?'--':s.best.toFixed(1);
-  document.getElementById('star').src='/star.png?'+s.n;draw(s.history||[],s.best);
-  document.getElementById('exp').innerHTML=EXP.map(e=>'<button class="'+(e==s.exposure?'on':'')+'" onclick="act(\\'exp='+e+'\\')">'+e+' s</button>').join('')}
+ document.getElementById('msg').textContent=(s.saturated&&s.mode==='star'?'SATURATED: shorten the exposure. ':'')+(s.message||'');
+ document.getElementById('exp').innerHTML=EXP.map(e=>'<button class="'+(e==s.exposure?'on':'')+'" onclick="act(\\'exp='+e+'\\')">'+e+' s</button>').join('');
+ if(s.n&&s.n!==last){last=s.n;
+  const el=document.getElementById('hfd');el.textContent=(s.hfd===null||s.hfd===undefined)?'--':s.hfd.toFixed(1);
+  el.style.color=(s.hfd!=null&&s.best!=null&&s.hfd<=s.best*1.05)?'#3c3':'#c33';
+  document.getElementById('best').textContent=(s.best==null)?'--':s.best.toFixed(1);
+  const im=document.getElementById('star');im.src='/star.png?'+s.n;im.style.display='block';
+  im.style.imageRendering=s.mode==='finder'?'auto':'pixelated';draw(s.history||[])}
  }catch(e){document.getElementById('msg').textContent='no answer from the box'}
  setTimeout(tick,500)}
 tick();
@@ -341,6 +367,9 @@ def main() -> None:
     box.append(server)
     worker = threading.Thread(target=focus.run, daemon=True)
     worker.start()
+    # Stopped as a service (SIGTERM), clean up as for Ctrl-C, so the camera is
+    # not left reading a small box.
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
     print(f"focus page on port {a.port}; Ctrl-C to stop", flush=True)
     try:
         server.serve_forever()

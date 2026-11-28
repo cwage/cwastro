@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import socket
 import sys
+import time
 
 
 class Phd2:
@@ -52,13 +53,25 @@ def main() -> None:
     elif cmd == "connect":
         p.call("set_connected", [True]); print("connected:", p.call("get_connected"))
     elif cmd == "disconnect":
+        if p.call("get_app_state") != "Stopped":
+            p.call("stop_capture")
+            for _ in range(60):
+                if p.call("get_app_state") == "Stopped":
+                    break
+                time.sleep(0.5)
         p.call("set_connected", [False]); print("connected:", p.call("get_connected"))
     elif cmd == "loop":
         if args:
             p.call("set_exposure", [int(args[0])])
         p.call("loop"); print("state:", p.call("get_app_state"))
     elif cmd == "stop":
-        p.call("stop_capture"); print("state:", p.call("get_app_state"))
+        p.call("stop_capture")
+        # stop_capture returns at once; the loop ends with the current frame.
+        for _ in range(60):
+            if p.call("get_app_state") == "Stopped":
+                break
+            time.sleep(0.5)
+        print("state:", p.call("get_app_state"))
     elif cmd == "guide":
         settle = {"pixels": 1.5, "time": 10, "timeout": 120}
         p.call("guide", {"settle": settle, "recalibrate": False}); print("state:", p.call("get_app_state"))
