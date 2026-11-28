@@ -9,7 +9,13 @@ the same filter.
 
   focuswatch.py DIR                    watch DIR until stopped
   focuswatch.py DIR --once             measure what is there and exit
-  focuswatch.py DIR --ntfy URL         also post alerts to an ntfy topic
+  focuswatch.py --test-alert           send one test page and exit
+
+Alerts are always printed. They are also posted to an ntfy topic when one
+is configured: NTFY_TOPIC (and optionally NTFY_SERVER, default
+https://ntfy.sh), or a whole NTFY_URL, from the environment or from
+~/.config/cwastro/env (KEY=VALUE lines; --env-file to use another file).
+On ntfy.sh the topic name is the only secret, so keep that file out of git.
 
 Stretched stars are a tracking or guiding problem, not focus, so a sub
 whose stars are elongated is logged but not counted toward a focus alert.
@@ -53,6 +59,29 @@ def measure_sub(path: str, scale: float) -> dict | None:
     }
 
 
+def load_env(path: str) -> None:
+    """KEY=VALUE lines from a file into the environment; real env wins."""
+    try:
+        lines = open(os.path.expanduser(path)).read().splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        os.environ.setdefault(key.strip(), value.strip().strip('"').strip("'"))
+
+
+def ntfy_url() -> str | None:
+    if os.environ.get("NTFY_URL"):
+        return os.environ["NTFY_URL"]
+    topic = os.environ.get("NTFY_TOPIC")
+    if not topic:
+        return None
+    return os.environ.get("NTFY_SERVER", "https://ntfy.sh").rstrip("/") + "/" + topic
+
+
 def notify(url: str | None, text: str) -> None:
     print(f"ALERT {text}", flush=True)
     if not url:
@@ -67,7 +96,7 @@ def notify(url: str | None, text: str) -> None:
 
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("folder")
+    p.add_argument("folder", nargs="?")
     p.add_argument("--scale", type=float, default=1.82, help="arcseconds per pixel")
     p.add_argument("--window", type=int, default=5, help="subs averaged for the verdict")
     p.add_argument("--growth", type=float, default=1.25,
@@ -76,11 +105,24 @@ def main() -> None:
                    help="subs more stretched than this are not judged for focus")
     p.add_argument("--min-stars", type=int, default=8)
     p.add_argument("--log", help="CSV to append to (default: DIR/focuswatch.csv)")
-    p.add_argument("--ntfy", metavar="URL", help="ntfy topic URL to post alerts to")
+    p.add_argument("--env-file", default="~/.config/cwastro/env",
+                   help="file of KEY=VALUE lines holding NTFY_TOPIC")
+    p.add_argument("--test-alert", action="store_true", help="send one test page and exit")
     p.add_argument("--once", action="store_true", help="measure existing subs and exit")
     p.add_argument("--recursive", action="store_true", help="include sub-folders")
     a = p.parse_args()
 
+    load_env(a.env_file)
+    url = ntfy_url()
+    if a.test_alert:
+        if not url:
+            sys.exit("no ntfy topic configured: set NTFY_TOPIC in " + a.env_file)
+        notify(url, "test from focuswatch: alerts from the rig will arrive like this")
+        return
+    if not a.folder:
+        p.error("a folder to watch is required")
+    print("alerts: " + ("printed and posted to ntfy" if url else "printed only (no ntfy topic set)"),
+          flush=True)
     folder = os.path.expanduser(a.folder)
     log = a.log or os.path.join(folder, "focuswatch.csv")
     pattern = os.path.join(folder, "**" if a.recursive else "", "*.fit*")
@@ -127,7 +169,7 @@ def main() -> None:
                             verdict = "soft"
                             if not alerted.get(flt):
                                 alerted[flt] = True
-                                notify(a.ntfy, f"refocus: filter {flt} stars at {now:.1f} px, "
+                                notify(url, f"refocus: filter {flt} stars at {now:.1f} px, "
                                                f"best tonight {best[flt]:.1f} px")
                         else:
                             alerted[flt] = False

@@ -67,9 +67,11 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
     that falls as focus improves. `--simulate FRAME.fits` runs it with no
     hardware.
   - `focuswatch.py`: measures every new sub in a folder and raises an alert
-    (optionally to an ntfy topic) when the stars have grown soft against the
-    night's best through the same filter, so you know when to go out and
-    refocus.
+    when the stars have grown soft against the night's best through the same
+    filter, so you know when to go out and refocus. Alerts go to an ntfy
+    topic when `NTFY_TOPIC` is set in `~/.config/cwastro/env` on the box
+    (not tracked here; on ntfy.sh the topic name is the secret).
+    `--test-alert` sends one test page.
 
 ## Rebuilding from scratch
 
