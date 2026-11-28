@@ -10,3 +10,8 @@ cloud-init/user-data
 *.img.gz
 *.img.xz
 backups/
+
+# ntfy topic and other local settings
+.env
+*.env
+env

@@ -59,6 +59,19 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
   - `phd2.py`: PHD2 from the command line (state, connect, loop, guide).
+  - `stars.py`: find stars in a frame and measure their width (half-flux
+    diameter and FWHM) and shape. numpy only.
+  - `focus_page.py`: a live focus page for a phone. The focuser here is
+    turned by hand, so the Pi reads a small box round a bright star and
+    serves the star enlarged with its half-flux diameter as a big number
+    that falls as focus improves. `--simulate FRAME.fits` runs it with no
+    hardware.
+  - `focuswatch.py`: measures every new sub in a folder and raises an alert
+    when the stars have grown soft against the night's best through the same
+    filter, so you know when to go out and refocus. Alerts go to an ntfy
+    topic when `NTFY_TOPIC` is set in `~/.config/cwastro/env` on the box
+    (not tracked here; on ntfy.sh the topic name is the secret).
+    `--test-alert` sends one test page.
 
 ## Rebuilding from scratch
 

@@ -33,7 +33,18 @@ def main() -> None:
     for dev, state in rows:
         print(f"{dev:24s} {state}")
 
+    if indi.connected(MAIN) and not report_only:
+        # Full frame, unbinned: a focus or flats run that was cut short can
+        # leave the camera reading a box or binned.
+        w = int(float(indi.getprop(f"{MAIN}.CCD_INFO.CCD_MAX_X")))
+        h = int(float(indi.getprop(f"{MAIN}.CCD_INFO.CCD_MAX_Y")))
+        indi.setprop(f"{MAIN}.CCD_BINNING.HOR_BIN=1;VER_BIN=1")
+        indi.setprop(f"{MAIN}.CCD_FRAME.X=0;Y=0;WIDTH={w};HEIGHT={h}")
     if indi.connected(MAIN):
+        fw = indi.getprop(f"{MAIN}.CCD_FRAME.WIDTH")
+        fh = indi.getprop(f"{MAIN}.CCD_FRAME.HEIGHT")
+        fb = indi.getprop(f"{MAIN}.CCD_BINNING.HOR_BIN")
+        print(f"  main camera frame: {float(fw):.0f} x {float(fh):.0f}, bin {float(fb):.0f}")
         t = indi.getprop(f"{MAIN}.CCD_TEMPERATURE.CCD_TEMPERATURE_VALUE")
         c = indi.getprop(f"{MAIN}.CCD_COOLER_POWER.CCD_COOLER_VALUE")
         print(f"  main camera: sensor {float(t):.1f} C, cooler {float(c):.0f}%")
