@@ -59,7 +59,7 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
   - `phd2.py`: PHD2 from the command line (state, connect, loop, guide,
-    guiding statistics).
+    guiding statistics, dither).
   - `stars.py`: find stars in a frame and measure their width (half-flux
     diameter and FWHM) and shape. numpy only.
   - `focus_page.py`: a live focus page for a phone. The focuser here is
@@ -82,9 +82,11 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   - `capture.py`: a run of frames with the main camera into
     `~/frames/<evening>/NAME/`, until a time or a count, or until the file
     `~/frames/STOP` appears. One log line per frame in the folder's
-    `capture.log`.
+    `capture.log`. `--dither N` has PHD2 dither before every Nth frame and
+    waits for guiding to settle, so the sensor's fixed pattern does not stack
+    up on the same pixels.
   - `blocks.sh`: `capture.py` through a list of filter blocks, each until its
-    own end time.
+    own end time. Dithers every 2nd frame unless `DITHER` says otherwise.
   - `darks.sh`: darks with the scope capped, after the sensor has settled at
     the set point.
   - `filter_survey.sh` and `filter_compare.py`: a few frames through every

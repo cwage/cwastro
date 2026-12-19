@@ -6,14 +6,18 @@
 # It first waits for any capture already running to finish (touch
 # ~/frames/STOP to end that one after its frame in hand). The last line it
 # prints, and adds to the folder's capture.log, is "all blocks done".
+# Dithers through PHD2 before every 2nd frame of a block; DITHER=N changes how
+# often (0: never) and DITHER_PIXELS the largest step (guide-camera pixels).
 set -u
 name=$1; exposure=$2; gain=$3; offset=$4; shift 4
-cd "$(dirname "$0")"
+dither=${DITHER:-2}; dither_pixels=${DITHER_PIXELS:-3}
+cd "$(dirname "$0")" || exit 1
 while pgrep -f "[c]apture.py" > /dev/null; do sleep 2; done
 for block in "$@"; do
   slot=${block%%:*}; rest=${block#*:}; label=${rest%%:*}; until=${rest#*:}
   ./capture.py "$name" --slot "$slot" --label "$label" --exposure "$exposure" \
-    --gain "$gain" --offset "$offset" --until "$until" || break
+    --gain "$gain" --offset "$offset" --until "$until" \
+    --dither "$dither" --dither-pixels "$dither_pixels" || break
 done
 folder=$HOME/frames/$(date -d '12 hours ago' +%F)/$name
 echo "$(date +%T) all blocks done" | tee -a "$folder/capture.log"
