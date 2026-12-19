@@ -5,12 +5,27 @@ INDI starts its drivers at boot but leaves each device disconnected. This
 connects the power ports, both cameras, the filter wheel and the mount, and
 reports their state. Devices that are not plugged in are reported, not fatal.
 
-  startup.py            connect and report
+It also sends the mount the box's time and checks the mount's sidereal time
+against the true one. On 2026-12-11 EQMod's sidereal time ran 3.4 h fast all
+night although its UTC read right: the first GoTo landed 30 degrees off, the
+meridian side of every target was misjudged, and at 03:47 the horizon limit
+stopped tracking on a target well above the horizon. Re-sending the time
+cured it. The Pi has no clock battery: it boots on the time it shut down,
+and NTP corrects it some seconds after INDI has started.
+
+  startup.py            connect, set the mount's clock, and report
   startup.py --status   report only
+  startup.py --clock    only set and check the mount's clock (any time)
+
+Exits 1 if a device that is present did not connect or the mount's clock is
+wrong.
 """
 from __future__ import annotations
 
+import datetime as dt
+import subprocess
 import sys
+import time
 
 import indi
 
@@ -19,9 +34,66 @@ MAIN = "ZWO CCD ASI1600MM Pro"
 GUIDE = "ZWO CCD ASI120MC-S"
 WHEEL = "ZWO EFW"
 MOUNT = "EQMod Mount"
+LST_TOLERANCE = 0.01  # hours of sidereal time (36 s)
+
+
+def box_clock_synced() -> bool:
+    r = subprocess.run(["timedatectl", "show", "-p", "NTPSynchronized", "--value"],
+                       capture_output=True, text=True, check=False)
+    return r.stdout.strip() == "yes"
+
+
+def true_lst(lon_east: float) -> float:
+    """Local mean sidereal time in hours by the box's clock (the USNO formula:
+    good to a second, far finer than the hours-scale error it is here for)."""
+    days = time.time() / 86400.0 + 2440587.5 - 2451545.0
+    return (18.697374558 + 24.06570982441908 * days + lon_east / 15.0) % 24.0
+
+
+def lst_error() -> float | None:
+    """The mount's sidereal time minus the true one, in hours (-12 to 12)."""
+    lst = indi.getprop(f"{MOUNT}.TIME_LST.LST")
+    lon = indi.getprop(f"{MOUNT}.GEOGRAPHIC_COORD.LONG")  # degrees east, 0-360
+    if lst is None or lon is None:
+        return None
+    return (float(lst) - true_lst(float(lon)) + 12.0) % 24.0 - 12.0
+
+
+def describe(err: float | None) -> str:
+    if err is None:
+        return "unreadable"
+    if abs(err) < 0.1:
+        return f"{err * 3600:+.0f} s"
+    return f"{err:+.2f} h"
+
+
+def set_mount_clock() -> bool:
+    """Send the mount the box's time, then check its sidereal time; one retry."""
+    if not box_clock_synced():
+        print("  BOX CLOCK NOT SYNCED: NTP has not set it yet, so the mount was not sent it.\n"
+              "  Wait for `timedatectl` to say synchronized, then run startup.py --clock.")
+        return False
+    before = lst_error()
+    err = None
+    for _ in range(2):
+        now = dt.datetime.now(dt.timezone.utc)
+        offset = time.localtime().tm_gmtoff / 3600
+        indi.setprop(f"{MOUNT}.TIME_UTC.UTC={now:%Y-%m-%dT%H:%M:%S};OFFSET={offset:g}")
+        time.sleep(3)  # EQMod updates TIME_LST on its next poll
+        err = lst_error()
+        if err is not None and abs(err) <= LST_TOLERANCE:
+            break
+    ok = err is not None and abs(err) <= LST_TOLERANCE
+    print(f"  mount clock: sidereal time was {describe(before)} off, now {describe(err)}"
+          + ("" if ok else "  ** WRONG: do not slew; check the site and time **"))
+    return ok
 
 
 def main() -> None:
+    if "--clock" in sys.argv[1:]:
+        if not indi.connected(MOUNT):
+            sys.exit("the mount is not connected")
+        sys.exit(0 if set_mount_clock() else 1)
     report_only = "--status" in sys.argv[1:]
     rows = []
     for dev in (POWER, MAIN, GUIDE, WHEEL, MOUNT):
@@ -32,6 +104,9 @@ def main() -> None:
         rows.append((dev, "connected" if up else "NOT connected"))
     for dev, state in rows:
         print(f"{dev:24s} {state}")
+    clock_ok = True
+    if indi.connected(MOUNT) and not report_only:
+        clock_ok = set_mount_clock()
 
     if indi.connected(MAIN) and not report_only:
         # Full frame, unbinned: a focus or flats run that was cut short can
@@ -62,7 +137,11 @@ def main() -> None:
         track = indi.getprop(f"{MOUNT}.TELESCOPE_TRACK_STATE.TRACK_ON")
         park = indi.getprop(f"{MOUNT}.TELESCOPE_PARK.PARK")
         print(f"  mount: RA {ra:.4f} h, Dec {dec:+.3f} deg, tracking {track}, parked {park}")
-    if any(state == "NOT connected" for _, state in rows):
+        if report_only:
+            err = lst_error()
+            clock_ok = err is not None and abs(err) <= LST_TOLERANCE
+            print(f"  mount sidereal time off by {describe(err)}" + ("" if clock_ok else "  ** WRONG **"))
+    if not clock_ok or any(state == "NOT connected" for _, state in rows):
         sys.exit(1)
 
 

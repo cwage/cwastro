@@ -55,10 +55,13 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 - `tools/`: scripts that run on the Pi.
   - `startup.py`: connect every device after a boot and report the rig's
     state. INDI starts its drivers at boot but leaves devices disconnected.
+    It also sends the mount the time and checks the mount's sidereal time
+    against the true one (`--clock` does only that, at any time).
   - `indi.py`: read and set INDI properties, take frames to a folder.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
-  - `phd2.py`: PHD2 from the command line (state, connect, loop, guide).
+  - `phd2.py`: PHD2 from the command line (state, connect, loop, guide,
+    guiding statistics, dither).
   - `stars.py`: find stars in a frame and measure their width (half-flux
     diameter and FWHM) and shape. numpy only.
   - `focus_page.py`: a live focus page for a phone. The focuser here is
@@ -72,6 +75,33 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
     topic when `NTFY_TOPIC` is set in `~/.config/cwastro/env` on the box
     (not tracked here; on ntfy.sh the topic name is the secret).
     `--test-alert` sends one test page.
+  - `polar_page.py`: polar alignment by plate solving, as a phone page on
+    port 8081. Three frames with RA turned between them give the RA axis;
+    after that every solve shows the altitude and azimuth error live while
+    the bolts are turned. Polaris does not have to be in view.
+  - `goto.py`: slew to a J2000 position, plate-solve a short frame, sync and
+    slew again until the target is centred.
+  - `capture.py`: a run of frames with the main camera into
+    `~/frames/<evening>/NAME/`, until a time or a count, or until the file
+    `~/frames/STOP` appears. One log line per frame in the folder's
+    `capture.log`. `--dither N` has PHD2 dither before every Nth frame and
+    waits for guiding to settle, so the sensor's fixed pattern does not stack
+    up on the same pixels.
+  - `blocks.sh`: `capture.py` through a list of filter blocks, each until its
+    own end time. Dithers every 2nd frame unless `DITHER` says otherwise.
+  - `darks.sh`: darks with the scope capped, after the sensor has settled at
+    the set point.
+  - `filter_survey.sh` and `filter_compare.py`: a few frames through every
+    filter, then sky level, star width and star colour compared between
+    slots (how slots 5 and 6 were told apart).
+  - `live_view.py`: each new frame as it lands, stretched and measured, as a
+    page on port 8083.
+  - `endnight.py`: ends the night on the box itself, so a dropped network
+    cannot stop it: ends the capture run after the frame in hand, stops
+    PHD2, parks the mount, warms the camera in steps and switches the cooler
+    off. `--at HH:MM` waits until then; start it as a user unit
+    (`systemd-run --user --unit=endnight ~/cwastro/tools/endnight.py --at
+    05:00`), which needs linger on (`sudo loginctl enable-linger cwage`).
 
 ## Rebuilding from scratch
 
@@ -94,12 +124,22 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   `-DFIX_WARNINGS=OFF`.
 - The hand controller's USB link needs a good cable; an intermittent one
   looks like a dead port.
+- EQMod's sidereal time can be wrong when it connects although its UTC
+  reads right: 3.4 h fast on 2026-12-11, 320 s fast on 2026-12-19. The Pi
+  has no clock battery, boots on the time it shut down, and NTP corrects it
+  some seconds after INDI has started. Re-sending the time puts it right;
+  `startup.py` does that and checks it.
+- `pgrep -f NAME` matches any process whose command line contains NAME,
+  including the SSH session's shell that started the script: match the
+  interpreter and the script exactly, as `endnight.py` does.
+- User units die with the SSH session unless linger is on for the user.
 
 ## Scope
 
 This is one person's rig, written down so it can be rebuilt. The user name
-(`cwage`), the hostname and the device names are hard-coded for it. It is
-bench-tested and has not yet been used for a night's imaging.
+(`cwage`), the hostname and the device names are hard-coded for it. First
+light was 2026-12-11: polar alignment by plate solving, GoTo, guiding at
+about 1″ RMS and a night of narrowband frames.
 
 ## Licence
 
