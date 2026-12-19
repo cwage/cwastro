@@ -58,7 +58,8 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   - `indi.py`: read and set INDI properties, take frames to a folder.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
-  - `phd2.py`: PHD2 from the command line (state, connect, loop, guide).
+  - `phd2.py`: PHD2 from the command line (state, connect, loop, guide,
+    guiding statistics).
   - `stars.py`: find stars in a frame and measure their width (half-flux
     diameter and FWHM) and shape. numpy only.
   - `focus_page.py`: a live focus page for a phone. The focuser here is
@@ -72,6 +73,25 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
     topic when `NTFY_TOPIC` is set in `~/.config/cwastro/env` on the box
     (not tracked here; on ntfy.sh the topic name is the secret).
     `--test-alert` sends one test page.
+  - `polar_page.py`: polar alignment by plate solving, as a phone page on
+    port 8081. Three frames with RA turned between them give the RA axis;
+    after that every solve shows the altitude and azimuth error live while
+    the bolts are turned. Polaris does not have to be in view.
+  - `goto.py`: slew to a J2000 position, plate-solve a short frame, sync and
+    slew again until the target is centred.
+  - `capture.py`: a run of frames with the main camera into
+    `~/frames/<evening>/NAME/`, until a time or a count, or until the file
+    `~/frames/STOP` appears. One log line per frame in the folder's
+    `capture.log`.
+  - `blocks.sh`: `capture.py` through a list of filter blocks, each until its
+    own end time.
+  - `darks.sh`: darks with the scope capped, after the sensor has settled at
+    the set point.
+  - `filter_survey.sh` and `filter_compare.py`: a few frames through every
+    filter, then sky level, star width and star colour compared between
+    slots (how slots 5 and 6 were told apart).
+  - `live_view.py`: each new frame as it lands, stretched and measured, as a
+    page on port 8083.
 
 ## Rebuilding from scratch
 
@@ -98,8 +118,9 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 ## Scope
 
 This is one person's rig, written down so it can be rebuilt. The user name
-(`cwage`), the hostname and the device names are hard-coded for it. It is
-bench-tested and has not yet been used for a night's imaging.
+(`cwage`), the hostname and the device names are hard-coded for it. First
+light was 2026-12-11: polar alignment by plate solving, GoTo, guiding at
+about 1″ RMS and a night of narrowband frames.
 
 ## Licence
 

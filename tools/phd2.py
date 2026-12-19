@@ -6,6 +6,8 @@
   phd2.py loop [MS]             start looping exposures, optionally set MS
   phd2.py stop                  stop looping or guiding
   phd2.py guide                 pick a star, calibrate if needed, and guide
+  phd2.py stats [SECONDS]       listen to the guide steps (default 60 s) and
+                                print the RMS error in arcseconds
   phd2.py call METHOD [JSON]    any other server method, params as JSON
 """
 from __future__ import annotations
@@ -75,6 +77,35 @@ def main() -> None:
     elif cmd == "guide":
         settle = {"pixels": 1.5, "time": 10, "timeout": 120}
         p.call("guide", {"settle": settle, "recalibrate": False}); print("state:", p.call("get_app_state"))
+    elif cmd == "stats":
+        seconds = float(args[0]) if args else 60.0
+        scale = p.call("get_pixel_scale")
+        ra, dec, snr = [], [], []
+        end = time.time() + seconds
+        p.sock.settimeout(10)
+        while time.time() < end:
+            try:
+                while b"\n" not in p.buf:
+                    p.buf += p.sock.recv(65536)
+            except socket.timeout:
+                continue
+            line, p.buf = p.buf.split(b"\n", 1)
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            if d.get("Event") == "GuideStep":
+                ra.append(d["RADistanceRaw"]); dec.append(d["DECDistanceRaw"]); snr.append(d.get("SNR", 0))
+            elif d.get("Event") in ("StarLost", "GuidingStopped", "Alert"):
+                print("event:", json.dumps(d))
+        if not ra:
+            print("no guide steps in", seconds, "s; state:", p.call("get_app_state"))
+        else:
+            rms = lambda v: (sum(x * x for x in v) / len(v)) ** 0.5
+            r, dd = rms(ra) * scale, rms(dec) * scale
+            print(f"{len(ra)} steps: RMS RA {r:.2f} arcsec, Dec {dd:.2f}, total {(r * r + dd * dd) ** 0.5:.2f}; "
+                  f"peak RA {max(abs(x) for x in ra) * scale:.1f}, Dec {max(abs(x) for x in dec) * scale:.1f}; "
+                  f"star SNR {sum(snr) / len(snr):.0f}")
     elif cmd == "call":
         print(json.dumps(p.call(args[0], json.loads(args[1]) if len(args) > 1 else None)))
     else:
