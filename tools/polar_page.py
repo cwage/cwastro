@@ -39,6 +39,7 @@ import threading
 import time
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlparse
 
 import numpy as np
 from astropy import units as u
@@ -49,6 +50,7 @@ from astropy.utils import iers
 from astropy.wcs import WCS
 
 import focus_page
+import note
 
 # The box may be offline in the field, and the bundled Earth-rotation table
 # ends before tonight. Without it UT1 is taken as UTC: under a second, which
@@ -399,7 +401,11 @@ canvas{width:100%;max-width:340px}
 img{width:100%;border:1px solid #400;display:none;margin-top:6px}
 button{background:#200;color:#c33;border:1px solid #600;font-size:min(4.5vw,18px);padding:10px 12px;margin:3px;border-radius:8px}
 button.on{background:#600;color:#fbb}button.big{font-size:min(5.5vw,22px);padding:12px 16px}
+#note{display:none;background:#300;color:#fbb;border:2px solid #c33;border-radius:8px;padding:8px 10px;margin:4px 2px 8px;font-size:min(5vw,20px);text-align:left;white-space:pre-wrap}
+#noteage{display:block;font-size:min(3.6vw,14px);color:#c66;margin-top:4px}
+input{background:#200;color:#fbb;border:1px solid #600;border-radius:8px;font-size:min(4.5vw,18px);padding:10px;width:62%}
 </style></head><body>
+<div id="note"><span id="notetext"></span><span id="noteage"></span></div>
 <div class="row">
 <div class="cell"><div class="lab">ALTITUDE</div><div class="num" id="alt">--</div><div class="dir" id="altd"></div></div>
 <div class="cell"><div class="lab">AZIMUTH</div><div class="num" id="az">--</div><div class="dir" id="azd"></div></div>
@@ -411,10 +417,17 @@ button.on{background:#600;color:#fbb}button.big{font-size:min(5.5vw,22px);paddin
 <div id="exp"></div>
 <div><button onclick="if(confirm('Start over?'))act('restart')">Start over</button>
 <button onclick="if(confirm('Stop the page?'))act('stop')">Stop</button></div>
+<div><input id="rep" placeholder="Message Claude" enterkeyhint="send" onkeydown="if(event.key==='Enter')say()"><button onclick="say()">Send</button></div>
+<div id="sent" class="lab"></div>
 <img id="view" alt="">
 <script>
 const EXP=__EXPOSURES__;let last=-1,adjusting=false;
 function act(a){fetch('/do?'+a)}
+function say(){const r=document.getElementById('rep'),t=r.value.trim();if(!t)return;fetch('/reply?text='+encodeURIComponent(t)).then(()=>{document.getElementById('sent').textContent='sent: '+t;r.value=''}).catch(()=>{document.getElementById('sent').textContent='NOT sent, try again'})}
+function shownote(s){const n=document.getElementById('note');if(!s.note){n.style.display='none';return}
+ n.style.display='block';document.getElementById('notetext').textContent=s.note;
+ const m=Math.max(0,Math.round((Date.now()/1000-s.note_at)/60));
+ document.getElementById('noteage').textContent='Claude, '+(m<1?'just now':m+' min ago')}
 function fmt(v){return (v==null)?'--':Math.abs(v).toFixed(Math.abs(v)<10?1:0)+"'"}
 function col(v){return v==null?'#c33':(Math.abs(v)<=2?'#3c3':(Math.abs(v)<=10?'#cc3':'#c33'))}
 function draw(s){const c=document.getElementById('plot'),g=c.getContext('2d'),W=c.width,m=W/2;
@@ -429,7 +442,7 @@ function draw(s){const c=document.getElementById('plot'),g=c.getContext('2d'),W=
   t.forEach((p,i)=>{const x=m+p[0]*k,y=m-p[1]*k;i?g.lineTo(x,y):g.moveTo(x,y)});g.stroke()}
  g.fillStyle=col(Math.hypot(s.alt_err,s.az_err));g.beginPath();g.arc(m+s.az_err*k,m-s.alt_err*k,7,0,7);g.fill()}
 async function tick(){try{const s=await (await fetch('/stats')).json();
- adjusting=s.mode==='adjust';
+ shownote(s);adjusting=s.mode==='adjust';
  document.getElementById('adj').textContent=adjusting?'Pause':'Start adjusting';
  document.getElementById('adj').className='big'+(adjusting?' on':'');
  document.getElementById('pt').style.display=adjusting?'none':'';
@@ -471,7 +484,12 @@ def handler(polar: Polar, server_box: list):
                           PAGE.replace("__EXPOSURES__", json.dumps(EXPOSURES)).encode())
             elif self.path == "/stats":
                 with polar.lock:
-                    self.send("application/json", json.dumps(polar.state).encode())
+                    state = dict(polar.state)
+                self.send("application/json", json.dumps({**state, **note.note()}).encode())
+            elif self.path.startswith("/reply?"):
+                text = parse_qs(urlparse(self.path).query).get("text", [""])[0]
+                note.reply(text)
+                self.send("text/plain", b"ok")
             elif self.path.startswith("/view.png"):
                 with polar.lock:
                     self.send("image/png", polar.image)
