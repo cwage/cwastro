@@ -55,6 +55,8 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 - `tools/`: scripts that run on the Pi.
   - `startup.py`: connect every device after a boot and report the rig's
     state. INDI starts its drivers at boot but leaves devices disconnected.
+    It also sends the mount the time and checks the mount's sidereal time
+    against the true one (`--clock` does only that, at any time).
   - `indi.py`: read and set INDI properties, take frames to a folder.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
@@ -94,6 +96,12 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
     slots (how slots 5 and 6 were told apart).
   - `live_view.py`: each new frame as it lands, stretched and measured, as a
     page on port 8083.
+  - `endnight.py`: ends the night on the box itself, so a dropped network
+    cannot stop it: ends the capture run after the frame in hand, stops
+    PHD2, parks the mount, warms the camera in steps and switches the cooler
+    off. `--at HH:MM` waits until then; start it as a user unit
+    (`systemd-run --user --unit=endnight ~/cwastro/tools/endnight.py --at
+    05:00`), which needs linger on (`sudo loginctl enable-linger cwage`).
 
 ## Rebuilding from scratch
 
@@ -116,6 +124,15 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   `-DFIX_WARNINGS=OFF`.
 - The hand controller's USB link needs a good cable; an intermittent one
   looks like a dead port.
+- EQMod's sidereal time can be wrong when it connects although its UTC
+  reads right: 3.4 h fast on 2026-12-11, 320 s fast on 2026-12-19. The Pi
+  has no clock battery, boots on the time it shut down, and NTP corrects it
+  some seconds after INDI has started. Re-sending the time puts it right;
+  `startup.py` does that and checks it.
+- `pgrep -f NAME` matches any process whose command line contains NAME,
+  including the SSH session's shell that started the script: match the
+  interpreter and the script exactly, as `endnight.py` does.
+- User units die with the SSH session unless linger is on for the user.
 
 ## Scope
 

@@ -12,7 +12,8 @@ set -u
 name=$1; exposure=$2; gain=$3; offset=$4; shift 4
 dither=${DITHER:-2}; dither_pixels=${DITHER_PIXELS:-3}
 cd "$(dirname "$0")" || exit 1
-while pgrep -f "[c]apture.py" > /dev/null; do sleep 2; done
+# Only a process running capture.py itself, not any shell that names it.
+while pgrep -f '^[^ ]*python3? [^ ]*capture\.py( |$)' > /dev/null; do sleep 2; done
 for block in "$@"; do
   slot=${block%%:*}; rest=${block#*:}; label=${rest%%:*}; until=${rest#*:}
   ./capture.py "$name" --slot "$slot" --label "$label" --exposure "$exposure" \
