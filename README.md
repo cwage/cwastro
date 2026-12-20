@@ -49,9 +49,11 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 - `provision/`: `card.py` writes and verifies a card from the workstation
   without sudo; `write-bootfs.sh` copies the first-boot files;
   `install-indi.sh`, `install-phd2.sh` and `install-tools.sh` run on the Pi,
-  in that order.
-- `systemd/`: `pigpiod`, `indiserver`, `xvfb`, `phd2`, `x11vnc`.
-- `config/`: PHD2's equipment profile.
+  in that order; `install-network.sh` after Wi-Fi is joined.
+- `systemd/`: `pigpiod`, `indiserver`, `xvfb`, `phd2`, `x11vnc`, and
+  `wifi-watchdog` (a service and a one-minute timer).
+- `config/`: PHD2's equipment profile; a journald drop-in that keeps the
+  system log across reboots.
 - `tools/`: scripts that run on the Pi.
   - `startup.py`: connect every device after a boot and report the rig's
     state. INDI starts its drivers at boot but leaves devices disconnected.
@@ -113,7 +115,11 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 2. Boot the Pi on Ethernet; it sets itself up from `cloud-init/`.
 3. Copy this repo to `~/cwastro` on the Pi and run `install-indi.sh` (about
    45 minutes), `install-phd2.sh` (about 20) and `install-tools.sh`.
-4. Join Wi-Fi by hand: `sudo nmcli device wifi connect SSID --ask`.
+4. Join Wi-Fi by hand: `sudo nmcli device wifi connect SSID --ask`, then
+   run `install-network.sh`: the journal kept on the card (200 MB cap),
+   NetworkManager retrying forever with power saving off, and the Wi-Fi
+   watchdog (`tools/wifi-watchdog.sh`, installed as
+   `/usr/local/sbin/cwastro-wifi-watchdog`).
 
 ## Things learned the hard way
 
@@ -133,6 +139,16 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   including the SSH session's shell that started the script: match the
   interpreter and the script exactly, as `endnight.py` does.
 - User units die with the SSH session unless linger is on for the user.
+- The Wi-Fi can drop and stay down for hours while the box goes on imaging
+  (twice on 2026-12-19; back only after a power cycle). `install-network.sh`
+  sets NetworkManager to retry forever with power saving off, and the
+  watchdog reconnects, cycles the radio and reloads the driver when the
+  router stops answering (never a reboot: that would end a capture run).
+  Anything that must happen at night has to run on the box itself.
+- Raspberry Pi OS keeps the journal in memory only
+  (`40-rpi-volatile-storage.conf`), so a reboot erases the evidence of what
+  went wrong; `config/journald-persistent.conf` overrides it. After
+  restarting journald, `journalctl --flush` moves it onto the card.
 - The ASI1600's cooler switch (`CCD_COOLER`) may be missing from INDI. A
   `CCD_TEMPERATURE` set point runs the cooler without it, and `endnight.py`
   then judges the cooler by output 1 and its power. Switch output 1 on
