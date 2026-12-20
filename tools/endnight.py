@@ -23,7 +23,9 @@ Steps, each logged, none stopping the ones after it:
 3. Park the mount at its saved park position; if that does not finish, stop
    all motion and tracking.
 4. Warm the camera 5 C at a time, a step every 90 s, until the cooler idles,
-   then switch the cooler off and 12 V output 1 (its supply).
+   then switch the cooler off and 12 V output 1 (its supply). Whether the
+   cooler is running is read from the driver's cooler switch, or, when the
+   driver does not offer one, from output 1 and the cooler's power.
 
 The box stays on, so the night's last frames can still be copied off. The log
 goes to stdout and to ~/frames/<evening>/endnight.log.
@@ -153,11 +155,34 @@ def park() -> None:
     say(f"tracking now {indi.getprop(f'{MOUNT}.TELESCOPE_TRACK_STATE.TRACK_ON')}")
 
 
+def cooler_running() -> tuple[bool, str]:
+    """Whether the camera's cooler is running, and what that was judged by.
+
+    The driver's on/off switch (CCD_COOLER) is the plain answer, but it is not
+    always there: on 2026-12-19 it never appeared, not with 12 V output 1 on
+    nor after the camera was reconnected, while a CCD_TEMPERATURE set point
+    ran the cooler all the same. Without it, go by output 1 (the cooler's
+    supply: with it off the cooler cannot run, and its power figure then reads
+    a meaningless 56-100%) and by the cooler's power.
+    """
+    switch = indi.getprop(f"{MAIN}.CCD_COOLER.COOLER_ON")
+    if switch is not None:
+        return switch == "On", f"cooler switch {switch}"
+    if indi.connected(POWER):
+        port = indi.getprop(f"{POWER}.ONOFF{COOLER_PORT}.ONOFF{COOLER_PORT}ON")
+        if port != "On":
+            return False, f"no cooler switch, 12 V output {COOLER_PORT + 1} off"
+    power = float(indi.getprop(f"{MAIN}.CCD_COOLER_POWER.CCD_COOLER_VALUE") or 0)
+    return power > 2, f"no cooler switch, cooler power {power:.0f}%"
+
+
 def warm_camera(step: float = 5.0, every: float = 90.0, top: float = 20.0) -> None:
     if not indi.connected(MAIN):
         say("main camera not connected: not warmed")
         return
-    if indi.getprop(f"{MAIN}.CCD_COOLER.COOLER_ON") == "On":
+    running, why = cooler_running()
+    if running:
+        say(f"warming the camera ({why})")
         sensor = float(indi.getprop(f"{MAIN}.CCD_TEMPERATURE.CCD_TEMPERATURE_VALUE") or 0)
         target = (math.floor(sensor / step) + 1) * step
         while target <= top:
@@ -169,10 +194,13 @@ def warm_camera(step: float = 5.0, every: float = 90.0, top: float = 20.0) -> No
             if power <= 2:  # the sensor sits at the set point unaided: as warm as the air
                 break
             target += step
-        indi.setprop(f"{MAIN}.CCD_COOLER.COOLER_OFF=On")
-        say("cooler off")
+        if indi.getprop(f"{MAIN}.CCD_COOLER.COOLER_ON") is not None:
+            indi.setprop(f"{MAIN}.CCD_COOLER.COOLER_OFF=On")
+            say("cooler off")
+        else:
+            say("no cooler switch: the cooler stops with its supply")
     else:
-        say("cooler was already off")
+        say(f"cooler not running ({why})")
     if indi.connected(POWER):
         time.sleep(2)
         indi.setprop(f"{POWER}.ONOFF{COOLER_PORT}.ONOFF{COOLER_PORT}OFF=On")

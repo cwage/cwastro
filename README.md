@@ -133,6 +133,11 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   including the SSH session's shell that started the script: match the
   interpreter and the script exactly, as `endnight.py` does.
 - User units die with the SSH session unless linger is on for the user.
+- The ASI1600's cooler switch (`CCD_COOLER`) may be missing from INDI. A
+  `CCD_TEMPERATURE` set point runs the cooler without it, and `endnight.py`
+  then judges the cooler by output 1 and its power. Switch output 1 on
+  before the camera connects: connected the other way round on 2026-12-19,
+  a -10 C set point ran on past -19 C until the camera was reconnected.
 
 ## Scope
 
