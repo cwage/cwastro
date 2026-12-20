@@ -1,0 +1,7 @@
+[Unit]
+Description=Reconnect the Wi-Fi when the router stops answering (cwastro)
+After=NetworkManager.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/cwastro-wifi-watchdog
