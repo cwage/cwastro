@@ -64,18 +64,60 @@ def _move_filter(wheel: str, slot: int, timeout: float) -> bool:
     return False
 
 
-def set_filter(wheel: str, slot: int, timeout: float = 60) -> None:
-    """Move the wheel to a slot. If the driver refuses (2026-12-12, 02:50: the
-    slot property went to Alert after nine hours of use and no move was
-    accepted until the driver was reconnected), reconnect it, which homes the
-    wheel, and try once more."""
-    if _move_filter(wheel, slot, min(timeout, 30)):
+def _note(text: str) -> None:
+    print(f"{time.strftime('%H:%M:%S')} {text}", flush=True)
+
+
+def _move_twice(wheel: str, slot: int, timeout: float) -> bool:
+    """A move, and if it fails one more of the same: the first command after
+    a driver restart can fail where the next goes through in seconds
+    (2026-12-19 9:34 PM; 2026-12-20 9:33 AM, Alert after 32 s, then 2.5 s)."""
+    if _move_filter(wheel, slot, timeout):
+        return True
+    _note(f"{wheel}: no move to slot {slot} in {timeout:.0f} s; sending it again")
+    return _move_filter(wheel, slot, timeout)
+
+
+def set_filter(wheel: str, slot: int, timeout: float = 30,
+               driver: str = "indi_asi_wheel") -> None:
+    """Move the wheel to a slot, harder each time it refuses:
+
+    1. the move, sent twice;
+    2. a reconnect, which homes the wheel (2026-12-12, 02:50: the slot
+       property went to Alert after nine hours of use and no move was
+       accepted until the driver was reconnected), then the move twice;
+    3. the driver process killed, which indiserver restarts (2026-12-19
+       9:32 PM: a reconnect did not clear it, a fresh driver did), then
+       the move twice.
+
+    A wheel frozen solid gets through none of them (2026-12-20, 00:30 and
+    3:55 AM, air about 0 C: the carousel frosts up). At worst this takes
+    about four minutes before it gives up.
+
+    A wheel already at the slot is left alone, whatever the property's state
+    (it can read Alert at the right slot after a reconnect), so a capture run
+    restarted in the cold does not touch a wheel that was set while warm."""
+    if (getprop(f"{wheel}.FILTER_SLOT.FILTER_SLOT_VALUE") == str(slot)
+            and getprop(f"{wheel}.FILTER_SLOT._STATE") != "Busy"):
         return
+    if _move_twice(wheel, slot, timeout):
+        return
+    _note(f"{wheel}: reconnecting")
     setprop(f"{wheel}.CONNECTION.DISCONNECT=On")
     time.sleep(4)
     connect(wheel, wait=20)
     time.sleep(8)            # the wheel homes itself on connecting
-    if _move_filter(wheel, slot, timeout):
+    if _move_twice(wheel, slot, timeout):
+        return
+    _note(f"{wheel}: restarting its driver ({driver})")
+    subprocess.run(["pkill", "-x", driver], check=False)
+    time.sleep(6)            # indiserver starts a fresh one, disconnected
+    end = time.time() + 30
+    while time.time() < end and getprop(f"{wheel}.CONNECTION.CONNECT") is None:
+        time.sleep(1)
+    connect(wheel, wait=20)
+    time.sleep(8)
+    if _move_twice(wheel, slot, timeout):
         return
     raise TimeoutError(f"{wheel} did not reach slot {slot}")
 
