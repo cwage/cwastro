@@ -130,6 +130,10 @@ tick();
 
 def handler(view: View):
     class Handler(BaseHTTPRequestHandler):
+        # A client that stops reading (a phone gone to sleep with the page open)
+        # is dropped after this many seconds instead of holding a thread forever.
+        timeout = 30
+
         def log_message(self, *args) -> None:
             pass
 
@@ -145,11 +149,15 @@ def handler(view: View):
             if self.path == "/":
                 self.send("text/html; charset=utf-8", PAGE.encode())
             elif self.path == "/stats":
+                # Copy under the lock, send after: on 2026-12-19 a send to a
+                # stalled client held the lock and froze the page for everyone.
                 with view.lock:
-                    self.send("application/json", json.dumps(view.state).encode())
+                    body = json.dumps(view.state).encode()
+                self.send("application/json", body)
             elif self.path.startswith("/latest.png"):
                 with view.lock:
-                    self.send("image/png", view.image)
+                    body = view.image
+                self.send("image/png", body)
             else:
                 self.send_error(404)
     return Handler
