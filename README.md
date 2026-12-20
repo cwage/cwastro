@@ -162,7 +162,10 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   then judges the cooler by output 1 and its power. Switch output 1 on
   before the camera connects (`startup.py` does): connected the other way
   round on 2026-12-19, a -10 C set point ran on past -19 C until the camera
-  was reconnected.
+  was reconnected. The cooler can then start by itself: the driver's saved
+  config (`~/.indi/ZWO CCD ASI1600MM Pro_config.xml`) holds `CCD_COOLER`
+  On and applies it whenever the camera connects, toward a set point that
+  INDI does not show.
 - The filter wheel's housing is not sealed, and on a frosty night its
   carousel freezes: on 2026-12-19/20, at about 0 C, moves first slowed
   (12 s) and then failed altogether, and neither a reconnect nor a fresh
