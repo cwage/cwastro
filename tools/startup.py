@@ -9,7 +9,11 @@ The 12 V output that feeds the main camera's cooler (output 1) is switched
 on before the camera connects: connected the other way round on 2026-12-19,
 a -10 C set point ran on past -19 C until the camera was reconnected. If
 the camera is already connected with the output off, it is reconnected.
-Switching the output on does not start the cooler; a set point does.
+The cooler may start as soon as the camera connects with the output on:
+the driver's saved config holds `CCD_COOLER` On and applies it on connecting
+(2026-12-20, in daylight: 21 C down to 6 C at 33% within minutes, and again
+after a reconnect with a 20 C set point sent). Harmless at night, where a
+-10 C set point follows; by day, switch output 1 off after testing.
 
 After `endnight.py` has parked it, the mount connects parked (EQMod keeps
 the state across power cycles) and refuses GoTos, so it is unparked here,
