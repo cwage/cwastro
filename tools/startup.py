@@ -5,6 +5,17 @@ INDI starts its drivers at boot but leaves each device disconnected. This
 connects the power ports, both cameras, the filter wheel and the mount, and
 reports their state. Devices that are not plugged in are reported, not fatal.
 
+The 12 V output that feeds the main camera's cooler (output 1) is switched
+on before the camera connects: connected the other way round on 2026-12-19,
+a -10 C set point ran on past -19 C until the camera was reconnected. If
+the camera is already connected with the output off, it is reconnected.
+Switching the output on does not start the cooler; a set point does.
+
+After `endnight.py` has parked it, the mount connects parked (EQMod keeps
+the state across power cycles) and refuses GoTos, so it is unparked here,
+which moves nothing. Only once its clock checks out: a mount on the wrong
+sidereal time is left parked.
+
 It also sends the mount the box's time and checks the mount's sidereal time
 against the true one. On 2026-12-11 EQMod's sidereal time ran 3.4 h fast all
 night although its UTC read right: the first GoTo landed 30 degrees off, the
@@ -35,6 +46,7 @@ GUIDE = "ZWO CCD ASI120MC-S"
 WHEEL = "ZWO EFW"
 MOUNT = "EQMod Mount"
 LST_TOLERANCE = 0.01  # hours of sidereal time (36 s)
+COOLER_PORT = 0       # ASI Power port index 0 = the 12 V output marked 1
 
 
 def box_clock_synced() -> bool:
@@ -71,7 +83,7 @@ def set_mount_clock() -> bool:
     """Send the mount the box's time, then check its sidereal time; one retry."""
     if not box_clock_synced():
         print("  BOX CLOCK NOT SYNCED: NTP has not set it yet, so the mount was not sent it.\n"
-              "  Wait for `timedatectl` to say synchronized, then run startup.py --clock.")
+              "  Wait for `timedatectl` to say synchronized, then run startup.py again.")
         return False
     before = lst_error()
     err = None
@@ -89,6 +101,39 @@ def set_mount_clock() -> bool:
     return ok
 
 
+def cooler_supply_on() -> str:
+    """Switch on the cooler's 12 V output, before the main camera connects."""
+    p = COOLER_PORT
+    if not indi.connected(POWER):
+        return f"  12 V output {p + 1}: ASI Power not connected, left as it was"
+    if indi.getprop(f"{POWER}.ONOFF{p}.ONOFF{p}ON") == "On":
+        return f"  12 V output {p + 1} (cooler supply) already on"
+    camera_was_up = indi.connected(MAIN)
+    indi.setprop(f"{POWER}.DEV{p}.DEV{p}1=On")   # its device type: camera
+    indi.setprop(f"{POWER}.ONOFF{p}.ONOFF{p}ON=On")
+    time.sleep(2)
+    note = f"  12 V output {p + 1} (cooler supply) switched on"
+    if camera_was_up:
+        indi.setprop(f"{MAIN}.CONNECTION.DISCONNECT=On")
+        time.sleep(3)
+        note += "; the main camera was already connected, so it is reconnected"
+    return note
+
+
+def unpark(clock_ok: bool) -> str:
+    if indi.getprop(f"{MOUNT}.TELESCOPE_PARK.PARK") != "On":
+        return "  mount not parked"
+    if not clock_ok:
+        return "  mount left parked: its clock is wrong"
+    indi.setprop(f"{MOUNT}.TELESCOPE_PARK.UNPARK=On")
+    end = time.time() + 15
+    while time.time() < end:
+        if indi.getprop(f"{MOUNT}.TELESCOPE_PARK.UNPARK") == "On":
+            return "  mount unparked (it does not move)"
+        time.sleep(0.5)
+    return "  ** MOUNT STILL PARKED: GoTos will be refused **"
+
+
 def main() -> None:
     if "--clock" in sys.argv[1:]:
         if not indi.connected(MOUNT):
@@ -96,17 +141,23 @@ def main() -> None:
         sys.exit(0 if set_mount_clock() else 1)
     report_only = "--status" in sys.argv[1:]
     rows = []
+    notes = []
     for dev in (POWER, MAIN, GUIDE, WHEEL, MOUNT):
         if indi.getprop(f"{dev}.CONNECTION.CONNECT") is None:
             rows.append((dev, "not present"))
             continue
+        if dev == MAIN and not report_only:
+            notes.append(cooler_supply_on())
         up = indi.connected(dev) if report_only else indi.connect(dev)
         rows.append((dev, "connected" if up else "NOT connected"))
     for dev, state in rows:
         print(f"{dev:24s} {state}")
+    for note in notes:
+        print(note)
     clock_ok = True
     if indi.connected(MOUNT) and not report_only:
         clock_ok = set_mount_clock()
+        print(unpark(clock_ok))
 
     if indi.connected(MAIN) and not report_only:
         # Full frame, unbinned: a focus or flats run that was cut short can

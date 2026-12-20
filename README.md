@@ -20,6 +20,9 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 - Attached gear: ZWO ASI1600MM Pro with the ZWO EFW (8 slots), ZWO
   ASI120MC-S guide camera on a 162 mm guide scope, Sky-Watcher EQ6-R Pro,
   Astro-Tech AT72EDII (430 mm).
+- Filter slots: 1 L, 2 R, 3 G, 4 B, 5 OIII, 6 SII, 7 Hα, 8 empty. INDI's
+  slot names are still its defaults, so frame headers name the wrong
+  filters.
 - **One of the Pi's two black USB 2.0 ports is dead** (the kernel's
   `1-1.4`). Use the other black port, the blue ports, or the hub on the back
   of the ASI1600.
@@ -58,7 +61,10 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   - `startup.py`: connect every device after a boot and report the rig's
     state. INDI starts its drivers at boot but leaves devices disconnected.
     It also sends the mount the time and checks the mount's sidereal time
-    against the true one (`--clock` does only that, at any time).
+    against the true one (`--clock` does only that, at any time). It
+    switches on the cooler's 12 V output before the camera connects, and
+    unparks the mount (which connects parked after `endnight.py`) once its
+    clock checks out.
   - `indi.py`: read and set INDI properties, take frames to a folder.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
@@ -82,7 +88,9 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
     after that every solve shows the altitude and azimuth error live while
     the bolts are turned. Polaris does not have to be in view.
   - `goto.py`: slew to a J2000 position, plate-solve a short frame, sync and
-    slew again until the target is centred.
+    slew again until the target is centred. It solves through the filter in
+    place (10 s at gain 200 through narrowband), so it never moves the wheel
+    unless `--solve-slot` asks it to.
   - `capture.py`: a run of frames with the main camera into
     `~/frames/<evening>/NAME/`, until a time or a count, or until the file
     `~/frames/STOP` appears. One log line per frame in the folder's
@@ -152,8 +160,16 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
 - The ASI1600's cooler switch (`CCD_COOLER`) may be missing from INDI. A
   `CCD_TEMPERATURE` set point runs the cooler without it, and `endnight.py`
   then judges the cooler by output 1 and its power. Switch output 1 on
-  before the camera connects: connected the other way round on 2026-12-19,
-  a -10 C set point ran on past -19 C until the camera was reconnected.
+  before the camera connects (`startup.py` does): connected the other way
+  round on 2026-12-19, a -10 C set point ran on past -19 C until the camera
+  was reconnected.
+- The filter wheel's housing is not sealed, and on a frosty night its
+  carousel freezes: on 2026-12-19/20, at about 0 C, moves first slowed
+  (12 s) and then failed altogether, and neither a reconnect nor a fresh
+  driver freed it. Warm, it moves in 2-5 s. On cold nights set the filter
+  at dusk and leave it: `goto.py` solves through it, and `indi.set_filter`
+  leaves a wheel that is already at the slot alone. A move that fails is
+  sent again, then the driver is reconnected, then restarted.
 
 ## Scope
 
