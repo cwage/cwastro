@@ -128,12 +128,9 @@ def orientation(wcs: WCS, shape: tuple[int, int], when: float, site: EarthLocati
                     math.degrees(math.atan2(v0[1], v0[0])) % 360.0, 0.0)
 
 
-def solve_frame(frame: np.ndarray, when: float, site: EarthLocation, pixel_scale: float,
-                hint: tuple[float, float] | None, quick: bool = False) -> Solution | None:
-    """quick: give up after a few seconds and do not fall back to a blind
-    solve. A frame taken while the mount is being handled is smeared and
-    will not solve however long it is given; the next frame is the cure."""
-    t0 = time.time()
+def solve_wcs(frame: np.ndarray, pixel_scale: float,
+              hint: tuple[float, float] | None, quick: bool = False) -> WCS | None:
+    """Solve an array without requiring the observation time or observing site."""
     fd, path = tempfile.mkstemp(suffix=".fits", dir="/dev/shm" if os.path.isdir("/dev/shm") else None)
     os.close(fd)
     try:
@@ -143,6 +140,16 @@ def solve_frame(frame: np.ndarray, when: float, site: EarthLocation, pixel_scale
             wcs = solve_field(path, pixel_scale, None, cpulimit=60)
     finally:
         os.remove(path)
+    return wcs
+
+
+def solve_frame(frame: np.ndarray, when: float, site: EarthLocation, pixel_scale: float,
+                hint: tuple[float, float] | None, quick: bool = False) -> Solution | None:
+    """quick: give up after a few seconds and do not fall back to a blind
+    solve. A frame taken while the mount is being handled is smeared and
+    will not solve however long it is given; the next frame is the cure."""
+    t0 = time.time()
+    wcs = solve_wcs(frame, pixel_scale, hint, quick)
     if wcs is None:
         return None
     sol = orientation(wcs, frame.shape, when, site)
