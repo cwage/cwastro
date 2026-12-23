@@ -113,6 +113,21 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
     (`systemd-run --user --unit=endnight ~/cwastro/tools/endnight.py --at
     05:00`), which needs linger on (`sudo loginctl enable-linger cwage`).
 
+## Offline recovery tests
+
+From the repository root, use Python 3.10 or newer with NumPy and Astropy.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_rig_recovery.py
+```
+
+The tests use an in-memory INDI property store and a simulated clock.
+They check retries, reconnects and driver restarts on a stuck wheel, cooler
+power before camera connection, the mount clock check and GoTo exposure
+selection. A failed solve must restore the original filter and gain.
+The simulated driver records restart requests and the tests block real
+subprocesses. The suite requires no running services or hardware.
+
 ## Rebuilding from scratch
 
 1. On the workstation: copy `cloud-init/user-data.example` to
