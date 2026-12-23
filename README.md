@@ -68,6 +68,8 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   - `indi.py`: read and set INDI properties, take frames to a folder.
   - `flats.py`: flats and dark-flats, with the exposure found per filter.
   - `solve.sh`: plate-solve a main-camera frame.
+  - [nbsolve.py](tools/nbsolve.py) tests how short a narrowband GoTo
+    exposure can be on [previously captured data](#narrowband-solve-trials).
   - `phd2.py`: PHD2 from the command line (state, connect, loop, guide,
     guiding statistics, dither).
   - `stars.py`: find stars in a frame and measure their width (half-flux
@@ -173,6 +175,41 @@ and PHD2 loops the guide camera. Nothing has been tested under the sky.
   at dusk and leave it: `goto.py` solves through it, and `indi.set_filter`
   leaves a wheel that is already at the slot alone. A move that fails is
   sent again, then the driver is reconnected, then restarted.
+
+## Narrowband solve trials
+
+Run from the repository root on a machine with NumPy, Astropy, the
+astrometry.net `solve-field` command and the same indexes used by GoTo.
+Pass a dark followed by any number of linear monochrome lights. Append
+`@SECONDS` to simulate a shorter exposure. All paths are read-only.
+
+```sh
+python3 tools/nbsolve.py dark.fits light.fits light.fits@10 light.fits@5
+```
+
+The tool takes the median dark level as a pedestal and checks image size
+and any shared gain, offset and binning metadata. Lights need `EXPTIME`
+in seconds, `OBJCTRA` in hours and `OBJCTDEC` in degrees. The tool bins
+the frame like GoTo, uses the header position as a solve hint and tries
+a blind solve if needed. It prints the sky level above the pedestal,
+elapsed time and offset from the hint. Exit status 1 means at least one
+trial failed to solve. No INDI connection or site coordinates are needed.
+
+The defaults model 16-bit ASI1600 data at gain 200. Adjust `--scale`
+(arcseconds per input pixel), `--adu-per-electron` and `--read-noise`
+(RMS electrons) for other setups. At exposure fraction *k*, scaling the
+pixels above the pedestal retains *k*² of the input variance. The
+simulation adds Gaussian noise to bring the estimated shot variance to
+*k* of the original and the read variance back to its original level.
+Keep the same input order and `--seed` for repeatability. Saturated stars
+and trailing cannot be undone. Confirm the margin on actual short exposures.
+
+The synthetic tests use a known sky projection in place of the external
+solver. They need no indexes.
+
+```sh
+python3 -B -m unittest discover -s tests -p test_nbsolve.py
+```
 
 ## Scope
 
